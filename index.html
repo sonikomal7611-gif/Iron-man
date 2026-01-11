@@ -1,0 +1,189 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Ultimate Iron Man HUD Website</title>
+<link href="https://fonts.googleapis.com/css2?family=Orbitron:wght@500&display=swap" rel="stylesheet">
+
+<!-- Mediapipe -->
+<script src="https://cdn.jsdelivr.net/npm/@mediapipe/hands/hands.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@mediapipe/camera_utils/camera_utils.js"></script>
+
+<style>
+/* Body + Background */
+body, html {
+  margin:0; padding:0; overflow:hidden;
+  width:100%; height:100%;
+  font-family:'Orbitron', sans-serif;
+  background:#000;
+}
+
+#hud-background {
+  position:absolute; width:100%; height:100%;
+  background:url('https://i.imgur.com/3zK2rF8.jpg') center/cover no-repeat;
+  filter:brightness(0.2);
+  z-index:0;
+}
+
+/* HUD SVG */
+svg#ironman-hud {
+  position:absolute; top:50%; left:50%;
+  transform:translate(-50%, -50%);
+  width:700px; height:700px;
+  z-index:1;
+}
+
+/* Eye glow */
+.eye-glow {
+  fill: cyan;
+  opacity: 0.8;
+  filter: drop-shadow(0 0 25px cyan);
+  transition: all 0.2s ease;
+}
+
+/* Rings & HUD lines */
+.ring, #hud-lines path {
+  fill:none; stroke:cyan; stroke-width:2;
+  stroke-linecap:round; stroke-linejoin:round;
+  opacity:0.8;
+  filter: drop-shadow(0 0 15px cyan);
+  transition: all 0.2s ease;
+}
+
+/* Ring animations */
+.ring { stroke-dasharray:565; stroke-dashoffset:565; transform-origin:200px 200px; }
+.rotate1 { animation: spin1 6s linear infinite; }
+.rotate2 { animation: spin2 4s linear infinite reverse; }
+.rotate3 { animation: spin3 8s linear infinite; }
+.rotate4 { animation: spin4 5s linear infinite; }
+
+@keyframes spin1 {0%{transform:rotate(0deg);}100%{transform:rotate(360deg);}}
+@keyframes spin2 {0%{transform:rotate(0deg);}100%{transform:rotate(360deg);}}
+@keyframes spin3 {0%{transform:rotate(0deg);}100%{transform:rotate(360deg);}}
+@keyframes spin4 {0%{transform:rotate(0deg);}100%{transform:rotate(360deg);}}
+
+/* Particles */
+.particle { fill:cyan; opacity:0.7; r:2; animation:particleMove 3s linear infinite; }
+@keyframes particleMove {0%{transform:translate(0,0);}100%{transform:translate(50px,50px);}}
+
+/* Camera permission overlay */
+#camera-permission {
+  position:absolute; width:100%; height:100%;
+  display:flex; justify-content:center; align-items:center;
+  background:rgba(0,0,0,0.85);
+  color:cyan; font-size:1.5em; flex-direction:column; z-index:2;
+}
+#camera-permission button {
+  margin-top:20px; padding:10px 25px;
+  font-size:1em; background:cyan; color:black;
+  border:none; cursor:pointer; border-radius:5px; transition:0.2s;
+}
+#camera-permission button:hover {background:#00ffffaa;}
+</style>
+</head>
+
+<body>
+<div id="hud-background"></div>
+<video id="video" autoplay playsinline style="display:none;"></video>
+
+<!-- Camera Permission Overlay -->
+<div id="camera-permission">
+  <div>Allow camera to start Iron Man HUD</div>
+  <button id="start-camera">Allow Camera</button>
+</div>
+
+<!-- HUD SVG -->
+<svg id="ironman-hud" viewBox="0 0 400 400">
+  <!-- Eyes -->
+  <circle id="eye-left" cx="150" cy="200" r="15" class="eye-glow"/>
+  <circle id="eye-right" cx="250" cy="200" r="15" class="eye-glow"/>
+
+  <!-- HUD Rings -->
+  <circle class="ring rotate1" cx="200" cy="200" r="90"/>
+  <circle class="ring rotate2" cx="200" cy="200" r="70"/>
+  <circle class="ring rotate3" cx="200" cy="200" r="50"/>
+  <circle class="ring rotate4" cx="200" cy="200" r="110"/>
+
+  <!-- HUD Lines -->
+  <g id="hud-lines">
+    <path d="M200 110 L200 50 M200 290 L200 350 M110 200 L50 200 M290 200 L350 200"/>
+    <path d="M50 50 L350 350 M350 50 L50 350"/>
+    <path d="M140 140 L260 260 M260 140 L140 260"/>
+  </g>
+
+  <!-- Particles -->
+  <circle class="particle" cx="200" cy="110"/>
+  <circle class="particle" cx="200" cy="290"/>
+</svg>
+
+<script>
+document.addEventListener("DOMContentLoaded", () => {
+  const video=document.getElementById("video");
+  const eyeLeft=document.getElementById("eye-left");
+  const eyeRight=document.getElementById("eye-right");
+  const rings=document.querySelectorAll(".ring");
+  const hudOverlay=document.getElementById("camera-permission");
+  const startBtn=document.getElementById("start-camera");
+  const particles=document.querySelectorAll(".particle");
+
+  startBtn.addEventListener("click", async ()=>{
+    try{
+      const stream=await navigator.mediaDevices.getUserMedia({video:true});
+      video.srcObject=stream;
+      hudOverlay.style.display="none";
+      startHandTracking();
+    } catch(err){
+      alert("Camera access denied. HUD cannot start."); console.error(err);
+    }
+  });
+
+  function startHandTracking(){
+    const hands=new Hands({locateFile: f => `https://cdn.jsdelivr.net/npm/@mediapipe/hands/${f}`});
+    hands.setOptions({maxNumHands:1,minDetectionConfidence:0.7,minTrackingConfidence:0.7});
+
+    function isHandOpen(lm){
+      return lm[8].y<lm[6].y && lm[12].y<lm[10].y;
+    }
+
+    function isPinch(lm){
+      const dx=Math.abs(lm[4].x-lm[8].x);
+      const dy=Math.abs(lm[4].y-lm[8].y);
+      return Math.sqrt(dx*dx+dy*dy)<0.05;
+    }
+
+    hands.onResults(results=>{
+      if(!results.multiHandLandmarks) return;
+      const lm=results.multiHandLandmarks[0];
+
+      const x=(lm[8].x-0.5)*200;
+      const y=(lm[8].y-0.5)*200;
+      eyeLeft.setAttribute("cx",150+x); eyeLeft.setAttribute("cy",200+y);
+      eyeRight.setAttribute("cx",250+x); eyeRight.setAttribute("cy",200+y);
+
+      if(isHandOpen(lm)){
+        rings.forEach(r=>r.style.opacity=1);
+        eyeLeft.style.opacity=1; eyeRight.style.opacity=1;
+      } else {
+        rings.forEach(r=>r.style.opacity=0.1);
+        eyeLeft.style.opacity=0.2; eyeRight.style.opacity=0.2;
+      }
+
+      if(isPinch(lm)){
+        particles.forEach((p,i)=>{
+          p.setAttribute("cx",200 + Math.sin(Date.now()/200 + i)*80);
+          p.setAttribute("cy",200 + Math.cos(Date.now()/200 + i)*80);
+        });
+      }
+    });
+
+    const cameraMP=new Camera(video,{
+      onFrame: async ()=>await hands.send({image:video}),
+      width:640,height:480
+    });
+    cameraMP.start();
+  }
+});
+</script>
+</body>
+</html>
